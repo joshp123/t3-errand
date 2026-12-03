@@ -164,29 +164,35 @@ final class ErrandUITests: XCTestCase {
         let badge = app.staticTexts["unfinished-count-badge"]
 
         // Pull row 1 -> working -> done
-        pullRightToAgent(element: row1, duration: 0.25)
-        Thread.sleep(forTimeInterval: 2.0)
+        pullRightToAgent(element: row1, duration: 0.08, velocity: XCUIGestureVelocity(260), holdAfterDrag: 0.12)
+        Thread.sleep(forTimeInterval: 1.5)
 
         // Pull row 2 -> working -> done
-        pullRightToAgent(element: row2, duration: 0.25)
-        Thread.sleep(forTimeInterval: 2.0)
+        pullRightToAgent(element: row2, duration: 0.08, velocity: XCUIGestureVelocity(260), holdAfterDrag: 0.12)
+        Thread.sleep(forTimeInterval: 1.5)
 
         // Pull row 4 -> working -> needs you
-        pullRightToAgent(element: row4, duration: 0.25)
+        pullRightToAgent(element: row4, duration: 0.08, velocity: XCUIGestureVelocity(260), holdAfterDrag: 0.12)
 
         // Wait for both completions (badge drops 5 -> 3) and Needs you to appear
         let needsYou = app.staticTexts.containing(NSPredicate(format: "label CONTAINS[c] 'Needs you'")).firstMatch
-        _ = needsYou.waitForExistence(timeout: 55)
+        XCTAssertTrue(needsYou.waitForExistence(timeout: 75), "Row 4 did not transition to Needs you")
         let count3 = NSPredicate(format: "label == '3'")
         expectation(for: count3, evaluatedWith: badge)
-        waitForExpectations(timeout: 55)
-        Thread.sleep(forTimeInterval: 2.0)
+        waitForExpectations(timeout: 75)
+        Thread.sleep(forTimeInterval: 2.5)
     }
 
     @MainActor
-    private func pullRightToAgent(element: XCUIElement, duration: TimeInterval = 0.05) {
-        let start = element.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
-        let end = element.coordinate(withNormalizedOffset: CGVector(dx: 0.72, dy: 0.5))
-        start.press(forDuration: duration, thenDragTo: end)
+    private func pullRightToAgent(
+        element: XCUIElement,
+        duration: TimeInterval = 0.05,
+        velocity: XCUIGestureVelocity = .default,
+        holdAfterDrag: TimeInterval = 0
+    ) {
+        // Drag by a fixed point offset (> 88pt arm threshold) so short todo titles always arm reliably
+        let start = element.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.5))
+        let end = start.withOffset(CGVector(dx: 165, dy: 0))
+        start.press(forDuration: duration, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: holdAfterDrag)
     }
 }
