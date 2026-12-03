@@ -20,15 +20,8 @@
 	<string>0.1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsLocalNetworking</key>
-		<true/>
-	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Errand uses the camera to scan `t3 pair` QR codes from your T3 Code server.</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Errand connects to your T3 Code server on your local network.</string>
+	<string>Errand uses the camera to scan `t3 pair --tailscale` QR codes from your T3 Code server.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

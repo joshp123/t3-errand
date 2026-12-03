@@ -2,9 +2,27 @@ import Foundation
 
 public struct T3ThreadStreamEvent: Sendable {
     public let kind: String
+    public let sequence: Int?
+    public let occurredAt: String?
     public let snapshot: T3ThreadProjection?
     public let eventType: String?
     public let eventPayload: JSONValue?
+
+    public init(
+        kind: String,
+        sequence: Int? = nil,
+        occurredAt: String? = nil,
+        snapshot: T3ThreadProjection? = nil,
+        eventType: String? = nil,
+        eventPayload: JSONValue? = nil
+    ) {
+        self.kind = kind
+        self.sequence = sequence
+        self.occurredAt = occurredAt
+        self.snapshot = snapshot
+        self.eventType = eventType
+        self.eventPayload = eventPayload
+    }
 }
 
 public actor T3RPCClient {
@@ -17,7 +35,7 @@ public actor T3RPCClient {
     private var receiveTask: Task<Void, Never>?
     private var nextRequestId: Int = 1
     private var pendingUnary: [String: CheckedContinuation<JSONValue, Error>] = [:]
-    private var streamHandlers: [String: AsyncStream<T3ThreadStreamEvent>.Continuation] = [:]
+    private var streamHandlers: [String: AsyncThrowingStream<T3ThreadStreamEvent, Error>.Continuation] = [:]
     private var disconnectHandler: (@Sendable () -> Void)?
 
     public init(
@@ -28,7 +46,7 @@ public actor T3RPCClient {
         self.baseURL = baseURL
         self.bearerToken = bearerToken
         self.session = session
-        self.authClient = T3AuthClient(session: session)
+        self.authClient = T3AuthClient()
     }
 
     public func setDisconnectHandler(_ handler: (@Sendable () -> Void)?) {
@@ -39,7 +57,10 @@ public actor T3RPCClient {
         socket != nil && socket?.state == .running
     }
 
+    /// Connects the WebSocket and verifies the upgrade handshake with a real ping/pong
+    /// before returning, so callers never observe Connected on a dead socket.
     public func connect() async throws {
+        try T3AuthClient.validateTransportURL(baseURL)
         disconnect()
         let ticket = try await authClient.mintWebSocketTicket(baseURL: baseURL, bearerToken: bearerToken)
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
@@ -63,28 +84,45 @@ public actor T3RPCClient {
         self.socket = task
         task.resume()
 
-        // Wait briefly for the handshake by starting the receive loop
+        // Verify the WebSocket HTTP 101 handshake actually succeeded before starting the loop
+        do {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                task.sendPing { error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else {
+                        continuation.resume(returning: ())
+                    }
+                }
+            }
+        } catch {
+            disconnect()
+            throw error
+        }
+
         self.receiveTask = Task { [weak self] in
             await self?.runReceiveLoop(task: task)
         }
     }
 
-    public func disconnect() {
+    public func disconnect(error: Error? = nil) {
         receiveTask?.cancel()
         receiveTask = nil
         socket?.cancel(with: .normalClosure, reason: nil)
         socket = nil
 
+        let err = error ?? T3ClientError.notConnected
+
         let unary = pendingUnary
         pendingUnary.removeAll()
         for (_, cont) in unary {
-            cont.resume(throwing: T3ClientError.notConnected)
+            cont.resume(throwing: err)
         }
 
         let streams = streamHandlers
         streamHandlers.removeAll()
         for (_, cont) in streams {
-            cont.finish()
+            cont.finish(throwing: error)
         }
     }
 
@@ -101,11 +139,12 @@ public actor T3RPCClient {
         projectId: String,
         title: String,
         modelSelection: T3ModelSelection,
-        runtimeMode: T3RuntimeMode
+        runtimeMode: T3RuntimeMode,
+        commandId: String = "cmd:\(UUID().uuidString.lowercased())"
     ) async throws {
         let command: [String: JSONValue] = [
             "type": .string("thread.create"),
-            "commandId": .string("cmd:\(UUID().uuidString.lowercased())"),
+            "commandId": .string(commandId),
             "threadId": .string(threadId),
             "projectId": .string(projectId),
             "title": .string(title),
@@ -124,13 +163,15 @@ public actor T3RPCClient {
         threadId: String,
         text: String,
         outputSchema: [String: JSONValue]? = PromptTemplate.outputSchema,
-        queueIfActive: Bool = false
+        queueIfActive: Bool = false,
+        commandId: String = "cmd:\(UUID().uuidString.lowercased())",
+        messageId: String = "msg:\(UUID().uuidString.lowercased())"
     ) async throws {
         var command: [String: JSONValue] = [
             "type": .string("message.dispatch"),
-            "commandId": .string("cmd:\(UUID().uuidString.lowercased())"),
+            "commandId": .string(commandId),
             "threadId": .string(threadId),
-            "messageId": .string("msg:\(UUID().uuidString.lowercased())"),
+            "messageId": .string(messageId),
             "createdBy": .string("user"),
             "creationSource": .string("mobile"),
             "text": .string(text),
@@ -149,11 +190,12 @@ public actor T3RPCClient {
         threadId: String,
         requestId: String,
         answers: [String: String]? = nil,
-        decision: String? = nil
+        decision: String? = nil,
+        commandId: String = "cmd:\(UUID().uuidString.lowercased())"
     ) async throws {
         var command: [String: JSONValue] = [
             "type": .string("runtime-request.respond"),
-            "commandId": .string("cmd:\(UUID().uuidString.lowercased())"),
+            "commandId": .string(commandId),
             "threadId": .string(threadId),
             "requestId": .string(requestId),
         ]
@@ -177,11 +219,26 @@ public actor T3RPCClient {
         _ = try await call(tag: "orchestration.dispatchCommand", payload: .object(command))
     }
 
-    public func settleThread(threadId: String) async throws {
-        let command: [String: JSONValue] = [
+    public func settleThread(threadId: String, expectedLatestRunId: String? = nil) async throws {
+        var command: [String: JSONValue] = [
             "type": .string("thread.settle"),
             "commandId": .string("cmd:\(UUID().uuidString.lowercased())"),
             "threadId": .string(threadId),
+        ]
+        if let expectedLatestRunId {
+            command["expectedLatestRunId"] = .string(expectedLatestRunId)
+        }
+        _ = try await call(tag: "orchestration.dispatchCommand", payload: .object(command))
+    }
+
+    /// T3's guarded auto-settlement: server rejects if `settledOverride != null`,
+    /// if the thread updated after `snapshotAt`, or if a queued run is pending.
+    public func autoSettleThread(threadId: String, snapshotAt: String) async throws {
+        let command: [String: JSONValue] = [
+            "type": .string("thread.auto-settle"),
+            "commandId": .string("cmd:\(UUID().uuidString.lowercased())"),
+            "threadId": .string(threadId),
+            "snapshotAt": .string(snapshotAt),
         ]
         _ = try await call(tag: "orchestration.dispatchCommand", payload: .object(command))
     }
@@ -205,11 +262,11 @@ public actor T3RPCClient {
         _ = try await call(tag: "orchestration.dispatchCommand", payload: .object(command))
     }
 
-    public func subscribeThread(threadId: String) async throws -> (requestId: String, stream: AsyncStream<T3ThreadStreamEvent>) {
+    public func subscribeThread(threadId: String) async throws -> (requestId: String, stream: AsyncThrowingStream<T3ThreadStreamEvent, Error>) {
         guard socket != nil else { throw T3ClientError.notConnected }
         let reqId = allocateId()
 
-        let stream = AsyncStream<T3ThreadStreamEvent> { continuation in
+        let stream = AsyncThrowingStream<T3ThreadStreamEvent, Error> { continuation in
             self.streamHandlers[reqId] = continuation
             continuation.onTermination = { [weak self] _ in
                 Task { await self?.interruptStream(requestId: reqId) }
@@ -220,13 +277,20 @@ public actor T3RPCClient {
             "threadId": .string(threadId),
             "acceptBoundedSnapshot": .bool(true),
         ])
-        try await sendFrame(.object([
-            "_tag": .string("Request"),
-            "id": .string(reqId),
-            "tag": .string("orchestration.subscribeThread"),
-            "payload": payload,
-            "headers": .array([]),
-        ]))
+        do {
+            try await sendFrame(.object([
+                "_tag": .string("Request"),
+                "id": .string(reqId),
+                "tag": .string("orchestration.subscribeThread"),
+                "payload": payload,
+                "headers": .array([]),
+            ]))
+        } catch {
+            if let cont = streamHandlers.removeValue(forKey: reqId) {
+                cont.finish(throwing: error)
+            }
+            throw error
+        }
 
         return (reqId, stream)
     }
@@ -297,7 +361,7 @@ public actor T3RPCClient {
             } catch {
                 if socket === task {
                     let onDisconnect = disconnectHandler
-                    disconnect()
+                    disconnect(error: error)
                     onDisconnect?()
                 }
                 return
@@ -318,21 +382,25 @@ public actor T3RPCClient {
 
         case "Exit":
             guard let reqId = obj["requestId"]?.stringValue else { return }
+            let isSuccess = obj["exit"]?.objectValue?["_tag"]?.stringValue == "Success"
             if let cont = pendingUnary.removeValue(forKey: reqId) {
-                if let exitObj = obj["exit"]?.objectValue,
-                   exitObj["_tag"]?.stringValue == "Success" {
-                    cont.resume(returning: exitObj["value"] ?? .null)
+                if isSuccess {
+                    cont.resume(returning: obj["exit"]?.objectValue?["value"] ?? .null)
                 } else {
                     let raw = String(data: data, encoding: .utf8) ?? "RPC failure"
                     cont.resume(throwing: T3ClientError.rpcFailure(String(raw.prefix(240))))
                 }
             } else if let streamCont = streamHandlers.removeValue(forKey: reqId) {
-                streamCont.finish()
+                if isSuccess {
+                    streamCont.finish()
+                } else {
+                    let raw = String(data: data, encoding: .utf8) ?? "Stream failure"
+                    streamCont.finish(throwing: T3ClientError.rpcFailure(String(raw.prefix(240))))
+                }
             }
 
         case "Chunk":
             guard let reqId = obj["requestId"]?.stringValue else { return }
-            // Always Ack immediately for Effect RPC stream backpressure
             try? await sendFrame(.object([
                 "_tag": .string("Ack"),
                 "requestId": .string(reqId),
@@ -364,7 +432,13 @@ public actor T3RPCClient {
                   let projection = try? JSONDecoder().decode(T3ThreadProjection.self, from: data) else {
                 return nil
             }
-            return T3ThreadStreamEvent(kind: kind, snapshot: projection, eventType: nil, eventPayload: nil)
+            return T3ThreadStreamEvent(
+                kind: kind,
+                sequence: obj["snapshotSequence"]?.intValue,
+                snapshot: projection,
+                eventType: nil,
+                eventPayload: nil
+            )
 
         case "event":
             guard let eventObj = obj["event"]?.objectValue,
@@ -373,13 +447,15 @@ public actor T3RPCClient {
             }
             return T3ThreadStreamEvent(
                 kind: kind,
+                sequence: obj["sequence"]?.intValue,
+                occurredAt: eventObj["occurredAt"]?.stringValue,
                 snapshot: nil,
                 eventType: eventType,
                 eventPayload: eventObj["payload"]
             )
 
         default:
-            return T3ThreadStreamEvent(kind: kind, snapshot: nil, eventType: nil, eventPayload: nil)
+            return T3ThreadStreamEvent(kind: kind)
         }
     }
 }

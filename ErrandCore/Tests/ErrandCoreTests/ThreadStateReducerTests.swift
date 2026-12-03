@@ -264,19 +264,126 @@ struct ThreadStateReducerTests {
         _ = runDoneEvent
     }
 
-    @Test("Pairing URL parser handles Tailscale HTTPS and LAN HTTP links")
+    @Test("Pairing URL parser enforces HTTPS except for loopback")
     func pairingURLParsing() throws {
         let ts = try T3AuthClient.parsePairingURL("https://my-host.tailnet.ts.net/pair#token=ABC123XYZ")
         #expect(ts.baseURL.absoluteString == "https://my-host.tailnet.ts.net")
         #expect(ts.token == "ABC123XYZ")
 
-        let lan = try T3AuthClient.parsePairingURL("http://192.168.1.42:3773/pair#token=LAN999")
-        #expect(lan.baseURL.absoluteString == "http://192.168.1.42:3773")
-        #expect(lan.token == "LAN999")
+        let loopback = try T3AuthClient.parsePairingURL("http://127.0.0.1:3773/pair#token=LOCAL999")
+        #expect(loopback.baseURL.absoluteString == "http://127.0.0.1:3773")
+        #expect(loopback.token == "LOCAL999")
+
+        #expect(throws: T3ClientError.insecureTransport("192.168.1.42")) {
+            try T3AuthClient.parsePairingURL("http://192.168.1.42:3773/pair#token=LAN999")
+        }
+
+        #expect(throws: T3ClientError.insecureTransport("my-mac.local")) {
+            try T3AuthClient.normalizeBaseURL("http://my-mac.local:3773")
+        }
 
         #expect(throws: T3ClientError.invalidPairingLink) {
             try T3AuthClient.parsePairingURL("https://example.com/pair")
         }
+    }
+
+    @Test("Scope validation accepts only orchestration:read + orchestration:operate")
+    func scopeValidation() throws {
+        try T3AuthClient.validatePermissions(["orchestration:read", "orchestration:operate"])
+
+        #expect(throws: T3ClientError.excessiveScopes(["filesystem:write", "terminal:operate"])) {
+            try T3AuthClient.validatePermissions([
+                "orchestration:read",
+                "orchestration:operate",
+                "terminal:operate",
+                "filesystem:write",
+            ])
+        }
+
+        #expect(throws: T3ClientError.missingScopes(["orchestration:operate"])) {
+            try T3AuthClient.validatePermissions(["orchestration:read"])
+        }
+    }
+
+    @Test("Explicit T3 Reopen (settledOverride == active) prevents stale Done from winning")
+    func explicitReopenHonoured() {
+        let reopenedThread = T3Thread(
+            id: "thread:reopened",
+            projectId: "proj:1",
+            title: "Book dinner",
+            settledOverride: "active",
+            settledAt: nil,
+            unsettledAt: "2026-12-03T15:10:00Z"
+        )
+        let staleDoneProjection = T3ThreadProjection(
+            thread: reopenedThread,
+            runs: [
+                T3Run(
+                    id: "run:1",
+                    ordinal: 1,
+                    status: "completed",
+                    output: makeOutput(state: "done", label: "Booked", detail: "Sat 7:30 PM")
+                ),
+            ]
+        )
+        #expect(ThreadStateReducer.reduce(projection: staleDoneProjection) == .needsYou(label: "Reopened", detail: "Sat 7:30 PM"))
+
+        // A newer run completing AFTER unsettledAt transitions cleanly to Done
+        let freshDoneProjection = T3ThreadProjection(
+            thread: reopenedThread,
+            runs: [
+                T3Run(
+                    id: "run:2",
+                    ordinal: 2,
+                    status: "completed",
+                    output: T3RunOutput(
+                        value: .object([
+                            "state": .string("done"),
+                            "label": .string("Rebooked"),
+                            "detail": .string("Sun 8:00 PM"),
+                        ]),
+                        submittedAt: "2026-12-03T15:12:00Z"
+                    )
+                ),
+            ]
+        )
+        #expect(ThreadStateReducer.reduce(projection: freshDoneProjection) == .done(label: "Rebooked", detail: "Sun 8:00 PM"))
+    }
+
+    @Test("Approval requests only allow in-app approval when operation and options are present")
+    func approvalPresentationSafety() {
+        let unexplained = T3ThreadProjection(
+            thread: makeThread(),
+            runtimeRequests: [T3RuntimeRequest(id: "req:bare", kind: "command", status: "pending")],
+            turnItems: [T3TurnItem(id: "item:bare", type: "approval_request", requestId: "req:bare")]
+        )
+        let barePresentation = ThreadStateReducer.pendingRequest(from: unexplained)
+        #expect(barePresentation?.canApproveInApp == false)
+        #expect(barePresentation?.summary == "Approve in T3")
+
+        let explained = T3ThreadProjection(
+            thread: makeThread(),
+            runtimeRequests: [T3RuntimeRequest(id: "req:full", kind: "command", status: "pending")],
+            turnItems: [
+                T3TurnItem(
+                    id: "item:full",
+                    type: "approval_request",
+                    requestId: "req:full",
+                    requestKind: "command",
+                    prompt: "rm -rf /tmp/scratch",
+                    reason: "Clean temporary test folder",
+                    options: [
+                        T3ApprovalOption(decision: "accept", label: "Allow once"),
+                        T3ApprovalOption(decision: "decline", label: "Decline"),
+                    ]
+                ),
+            ]
+        )
+        let fullPresentation = ThreadStateReducer.pendingRequest(from: explained)
+        #expect(fullPresentation?.canApproveInApp == true)
+        #expect(fullPresentation?.prompt == "rm -rf /tmp/scratch")
+        #expect(fullPresentation?.reason == "Clean temporary test folder")
+        #expect(fullPresentation?.approvalOptions.count == 2)
     }
 
     @Test("Prompt template renders placeholders and appends callback instructions")

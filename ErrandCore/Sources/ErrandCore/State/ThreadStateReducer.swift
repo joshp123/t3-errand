@@ -5,19 +5,40 @@ public struct PendingRequestPresentation: Equatable, Sendable {
     public let kind: String
     public let isApproval: Bool
     public let summary: String
+    public let prompt: String?
+    public let reason: String?
+    public let appName: String?
+    public let approvalOptions: [T3ApprovalOption]
     public let questions: [T3UserInputQuestion]
+
+    /// True only when the phone can safely show the user what they are authorising
+    /// and the server's offered decisions. Otherwise Errand directs the user to T3 Code.
+    public var canApproveInApp: Bool {
+        guard isApproval else { return true }
+        let hasOperationDetails = !(prompt?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            || !(reason?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        return hasOperationDetails && !approvalOptions.isEmpty
+    }
 
     public init(
         requestId: String,
         kind: String,
         isApproval: Bool,
         summary: String,
+        prompt: String? = nil,
+        reason: String? = nil,
+        appName: String? = nil,
+        approvalOptions: [T3ApprovalOption] = [],
         questions: [T3UserInputQuestion] = []
     ) {
         self.requestId = requestId
         self.kind = kind
         self.isApproval = isApproval
         self.summary = summary
+        self.prompt = prompt
+        self.reason = reason
+        self.appName = appName
+        self.approvalOptions = approvalOptions
         self.questions = questions
     }
 }
@@ -48,9 +69,17 @@ public enum ThreadStateReducer {
         }
         guard var projection = current,
               event.kind == "event",
-              let type = event.eventType,
-              let payload = event.eventPayload else {
+              let type = event.eventType else {
             return current
+        }
+
+        // Mirror T3 server's applyToProjection: every domain event advances thread.updatedAt
+        if let occurredAt = event.occurredAt {
+            projection.thread.updatedAt = occurredAt
+        }
+
+        guard let payload = event.eventPayload else {
+            return projection
         }
 
         switch type {
@@ -113,12 +142,13 @@ public enum ThreadStateReducer {
     /// 3. Settled thread (`thread.isSettled`) → `.done`, taking words from the most recent run with output.
     /// 4. Snoozed thread (`thread.snoozedUntil` in the future) → muted `.waiting(until:detail:)`.
     /// 5. Latest run failed / interrupted / cancelled → `.failed`.
-    /// 6. Most recent run that has a `t3_submit_output` payload (`done` / `needs_you` / stale `working`).
+    /// 6. Most recent run that has a `t3_submit_output` payload — honouring an explicit T3 Reopen (`settledOverride == "active"`).
     /// 7. Unsettled completed run with no output → `.needsYou` with last assistant line.
     public static func reduce(projection: T3ThreadProjection, now: Date = Date()) -> AgentRowState {
         let sortedRuns = projection.runs.sorted { $0.ordinal < $1.ordinal }
         let latestRun = sortedRuns.last
-        let latestOutput = sortedRuns.reversed().compactMap { $0.output?.decodedCallbackOutput() }.first
+        let latestRunWithOutput = sortedRuns.reversed().first { $0.output?.decodedCallbackOutput() != nil }
+        let latestOutput = latestRunWithOutput?.output?.decodedCallbackOutput()
 
         // 1. Pending runtime request (question or approval) always surfaces as Needs you
         if let pending = pendingRequest(from: projection) {
@@ -155,11 +185,28 @@ public enum ThreadStateReducer {
         if let output = latestOutput {
             switch output.state {
             case .done:
+                // Honour an explicit Reopen (`settledOverride == "active"`): a historical Done
+                // submitted before (or without) a new post-reopen run must stay open, not Done.
+                if projection.thread.settledOverride == "active" {
+                    let unsettledAt = T3DateParser.parse(projection.thread.unsettledAt)
+                    let outputAt = T3DateParser.parse(latestRunWithOutput?.output?.submittedAt)
+                    let isFreshAfterReopen: Bool
+                    if let unsettledAt, let outputAt {
+                        isFreshAfterReopen = outputAt > unsettledAt
+                    } else {
+                        isFreshAfterReopen = false
+                    }
+                    if !isFreshAfterReopen {
+                        let detail = nonEmpty(output.detail) ?? firstLineOfLastAssistantMessage(in: projection)
+                        return .needsYou(label: "Reopened", detail: detail)
+                    }
+                }
                 return .done(label: output.label, detail: nonEmpty(output.detail))
+
             case .needsYou:
                 return .needsYou(label: output.label, detail: nonEmpty(output.detail))
+
             case .working:
-                // All runs & subagents finished without submitting a final state
                 let fallback = firstLineOfLastAssistantMessage(in: projection) ?? nonEmpty(output.detail)
                 return .needsYou(label: "Needs you", detail: fallback)
             }
@@ -215,23 +262,33 @@ public enum ThreadStateReducer {
         let matchingItem = projection.turnItems.last { $0.requestId == req.id }
         let questions = matchingItem?.questions ?? []
         let isApproval = req.kind != "user_input"
+        let prompt = nonEmpty(matchingItem?.prompt) ?? nonEmpty(matchingItem?.title)
+        let reason = nonEmpty(matchingItem?.reason)
+        let appName = nonEmpty(matchingItem?.appName)
+        let options = matchingItem?.options ?? []
 
         let summary: String
         if let firstQ = questions.first {
             summary = nonEmpty(firstQ.header) ?? firstLine(firstQ.question) ?? "Input needed"
-        } else if let title = nonEmpty(matchingItem?.title) {
-            summary = title
+        } else if let promptLine = firstLine(prompt) {
+            summary = promptLine
+        } else if let reasonLine = firstLine(reason) {
+            summary = reasonLine
         } else if isApproval {
-            summary = "Approval needed"
+            summary = "Approve in T3"
         } else {
             summary = "Input needed"
         }
 
         return PendingRequestPresentation(
             requestId: req.id,
-            kind: req.kind,
+            kind: matchingItem?.requestKind ?? req.kind,
             isApproval: isApproval,
             summary: summary,
+            prompt: prompt,
+            reason: reason,
+            appName: appName,
+            approvalOptions: options,
             questions: questions
         )
     }

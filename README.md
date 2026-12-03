@@ -6,7 +6,7 @@ A minimal native iOS todo list that turns any task into a live **T3 Code** agent
 
 Pull a todo right to hand it off to an agent in your chosen T3 project. Watch live status updates stream straight into the row subtitle until the task resolves as **Done** (settling the thread in T3 Code) or **Needs you** (in amber, ready for a quick inline reply).
 
-Everything talks directly to a stock T3 Code server (protocol v2) over Tailscale HTTPS or your local network — no relay server, webhook receiver, hosted backend, custom MCP server, or paid Apple Developer account required.
+Everything talks directly to a stock T3 Code server (protocol v2) over HTTPS/WSS (Tailscale Serve) — no relay server, webhook receiver, hosted backend, custom MCP server, or paid Apple Developer account required.
 
 ## How it works
 
@@ -16,11 +16,11 @@ Everything talks directly to a stock T3 Code server (protocol v2) over Tailscale
 
 ## Pairing with your T3 Code server
 
-Errand requests only the minimum scopes it needs: `orchestration:read` and `orchestration:operate`.
+Errand enforces HTTPS/WSS (loopback `http://127.0.0.1` is permitted only for local Simulator testing) and requests strictly the two permissions it needs: `orchestration:read` and `orchestration:operate`. Tokens with broader permissions are refused.
 
-### Recommended: HTTPS over Tailscale
+### Pair over Tailscale HTTPS
 
-Because iOS App Transport Security requires HTTPS for non-IP hostnames (including Tailscale MagicDNS), `t3 pair --tailscale` is the recommended path:
+Run `t3 pair --tailscale` on the machine hosting T3 Code:
 
 ```bash
 t3 pair --tailscale \
@@ -31,20 +31,9 @@ t3 pair --tailscale \
 
 Open **Settings** (`•••`) in Errand, tap **Scan `t3 pair` QR Code** (or paste the printed `/pair#token=...` URL), then pick your target T3 project.
 
-### Local network (LAN)
-
-On your home Wi-Fi, you can pair directly using a LAN IP or `.local` hostname (`NSAllowsLocalNetworking` is enabled):
-
-```bash
-t3 pair \
-  --scope orchestration:read \
-  --scope orchestration:operate \
-  --label "Errand iOS"
-```
-
 ### Long-lived bearer token (optional)
 
-Pairing tokens exchange for a 30-day session. If you prefer a longer-lived token, issue one on your T3 host and enter it under **Settings → Manual server & token**:
+Pairing tokens exchange for a 30-day session. If you prefer a longer-lived token, issue one with strictly `orchestration:read` and `orchestration:operate` on your T3 host and enter it under **Settings → Manual server & token**:
 
 ```bash
 t3 auth session issue \

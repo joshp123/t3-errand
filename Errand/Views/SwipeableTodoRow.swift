@@ -45,14 +45,14 @@ struct SwipeableTodoRow: View {
         }
         .gesture(
             RightPullPanGesture(
-                isEnabled: row.state.canPullToAgent,
+                isEnabled: row.state.canPullToAgent && !row.isDispatching,
                 onChanged: handlePanChanged,
                 onEnded: handlePanEnded
             )
         )
         .sensoryFeedback(.impact(flexibility: .solid, intensity: 0.72), trigger: armHapticTrigger)
         .contextMenu {
-            if row.state.canPullToAgent {
+            if row.state.canPullToAgent && !row.isDispatching {
                 Button {
                     onPullToAgent()
                 } label: {

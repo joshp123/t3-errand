@@ -326,7 +326,8 @@ struct TodoListView: View {
 
     private var connectionPillTitle: String {
         switch store.connectionStatus {
-        case .connected(let label): return label
+        case .connected(let label):
+            return store.selectedProject == nil ? "Pick project" : label
         case .connecting: return "Connecting…"
         case .expired: return "Reconnect"
         case .error: return "Offline"

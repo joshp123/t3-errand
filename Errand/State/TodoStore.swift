@@ -11,10 +11,14 @@ final class TodoRowModel: Identifiable {
     var createdAt: Date
     var manualDone: Bool
     var threadId: String?
+    var threadEnvironmentId: String?
+    var pendingDispatch: PendingDispatch?
     var state: AgentRowState
     var messages: [ChatMessage] = []
     var pendingRequest: PendingRequestPresentation?
     var isSettled: Bool = false
+    var isDispatching: Bool = false
+    var isSubmittingRequestResponse: Bool = false
 
     init(item: TodoItem) {
         self.id = item.id
@@ -23,6 +27,8 @@ final class TodoRowModel: Identifiable {
         self.createdAt = item.createdAt
         self.manualDone = item.manualDone
         self.threadId = item.threadId
+        self.threadEnvironmentId = item.threadEnvironmentId
+        self.pendingDispatch = item.pendingDispatch
         self.state = item.threadId == nil ? (item.manualDone ? .manualDone : .idle) : item.cachedState
     }
 
@@ -34,6 +40,8 @@ final class TodoRowModel: Identifiable {
             createdAt: createdAt,
             manualDone: manualDone,
             threadId: threadId,
+            threadEnvironmentId: threadEnvironmentId,
+            pendingDispatch: pendingDispatch,
             cachedState: state
         )
     }
@@ -74,24 +82,18 @@ final class TodoStore {
     var errorBanner: String?
 
     var selectedProject: T3Project? {
-        projects.first(where: { $0.id == selectedProjectId }) ?? projects.first
+        guard let selectedProjectId else { return nil }
+        return projects.first(where: { $0.id == selectedProjectId })
     }
 
-    var credentials: ServerCredentials? {
-        didSet {
-            if let credentials {
-                try? KeychainStore.save(credentials)
-            } else {
-                KeychainStore.clear()
-            }
-        }
-    }
+    private(set) var credentials: ServerCredentials?
 
     private let persistence: TodoPersistence
     private let authClient = T3AuthClient()
     private var rpcClient: T3RPCClient?
     private var serverFallbackModel: T3ModelSelection?
     private var projections: [String: T3ThreadProjection] = [:]
+    private var lastAppliedSequence: [String: Int] = [:]
     private var subscriptionTasks: [String: Task<Void, Never>] = [:]
     private var autoSettledThreads: Set<String> = []
 
@@ -107,7 +109,7 @@ final class TodoStore {
 
         if args.contains("-uitest-reset") {
             try? FileManager.default.removeItem(at: persistence.fileURL)
-            KeychainStore.clear()
+            try? KeychainStore.clear()
             UserDefaults.standard.removeObject(forKey: Keys.selectedProjectId)
             UserDefaults.standard.removeObject(forKey: Keys.runtimeMode)
             UserDefaults.standard.removeObject(forKey: Keys.promptTemplate)
@@ -175,6 +177,7 @@ final class TodoStore {
             await connectIfConfigured()
         } else {
             await refreshLinkedThreadsViaHTTP()
+            await resubscribeMissingLinkedRows()
         }
     }
 
@@ -187,6 +190,7 @@ final class TodoStore {
         connectionStatus = .connecting
         errorBanner = nil
         do {
+            try T3AuthClient.validateTransportURL(baseURL)
             let env = try await authClient.fetchEnvironment(baseURL: baseURL)
             let tokenRes = try await authClient.exchangePairingToken(
                 baseURL: baseURL,
@@ -194,12 +198,15 @@ final class TodoStore {
                 clientLabel: "Errand"
             )
             let expiresAt = Date().addingTimeInterval(TimeInterval(tokenRes.expiresIn))
-            self.credentials = ServerCredentials(
+            let newCreds = ServerCredentials(
+                environmentId: env.environmentId,
                 baseURL: baseURL,
                 bearerToken: tokenRes.accessToken,
                 environmentLabel: env.label,
                 expiresAt: expiresAt
             )
+            try KeychainStore.save(newCreds)
+            self.credentials = newCreds
             await connectIfConfigured()
         } catch {
             connectionStatus = .error(message: error.localizedDescription)
@@ -211,15 +218,22 @@ final class TodoStore {
         connectionStatus = .connecting
         errorBanner = nil
         do {
+            try T3AuthClient.validateTransportURL(baseURL)
+            let cleanToken = bearerToken.trimmingCharacters(in: .whitespacesAndNewlines)
             let env = try await authClient.fetchEnvironment(baseURL: baseURL)
-            let session = try await authClient.fetchSession(baseURL: baseURL, bearerToken: bearerToken)
+            let session = try await authClient.fetchSession(baseURL: baseURL, bearerToken: cleanToken)
             guard session.authenticated else { throw T3ClientError.unauthorized }
-            self.credentials = ServerCredentials(
+            try T3AuthClient.validatePermissions(session.effectivePermissions)
+
+            let newCreds = ServerCredentials(
+                environmentId: env.environmentId,
                 baseURL: baseURL,
-                bearerToken: bearerToken.trimmingCharacters(in: .whitespacesAndNewlines),
+                bearerToken: cleanToken,
                 environmentLabel: env.label,
                 expiresAt: T3DateParser.parse(session.expiresAt)
             )
+            try KeychainStore.save(newCreds)
+            self.credentials = newCreds
             await connectIfConfigured()
         } catch {
             connectionStatus = .error(message: error.localizedDescription)
@@ -233,13 +247,20 @@ final class TodoStore {
             await rpc.disconnect()
         }
         rpcClient = nil
-        credentials = nil
+        projections.removeAll()
+        lastAppliedSequence.removeAll()
         projects = []
-        connectionStatus = .disconnected
+        do {
+            try KeychainStore.clear()
+            credentials = nil
+            connectionStatus = .disconnected
+        } catch {
+            errorBanner = "Could not remove saved token from Keychain: \(error.localizedDescription)"
+        }
     }
 
     func connectIfConfigured() async {
-        guard let creds = credentials else {
+        guard var creds = credentials else {
             connectionStatus = .disconnected
             return
         }
@@ -247,12 +268,42 @@ final class TodoStore {
         errorBanner = nil
 
         do {
+            try T3AuthClient.validateTransportURL(creds.baseURL)
+
+            // Validate session & scopes (also backfill environmentId for credentials saved by earlier builds)
+            let session = try await authClient.fetchSession(
+                baseURL: creds.baseURL,
+                bearerToken: creds.bearerToken
+            )
+            guard session.authenticated else { throw T3ClientError.unauthorized }
+            try T3AuthClient.validatePermissions(session.effectivePermissions)
+
+            if creds.environmentId.isEmpty {
+                let env = try await authClient.fetchEnvironment(baseURL: creds.baseURL)
+                creds = ServerCredentials(
+                    environmentId: env.environmentId,
+                    baseURL: creds.baseURL,
+                    bearerToken: creds.bearerToken,
+                    environmentLabel: env.label,
+                    expiresAt: creds.expiresAt
+                )
+                try KeychainStore.save(creds)
+                self.credentials = creds
+            }
+
             let fetchedProjects = try await authClient.fetchProjects(
                 baseURL: creds.baseURL,
                 bearerToken: creds.bearerToken
             )
             self.projects = fetchedProjects
-            if selectedProjectId == nil || !fetchedProjects.contains(where: { $0.id == selectedProjectId }) {
+
+            // Never silently switch to a different project if the saved project disappeared
+            if let savedProjectId = selectedProjectId {
+                if !fetchedProjects.contains(where: { $0.id == savedProjectId }) {
+                    self.selectedProjectId = nil
+                    self.errorBanner = "Your selected project is no longer available. Choose a project in Settings."
+                }
+            } else if fetchedProjects.count == 1 {
                 self.selectedProjectId = fetchedProjects.first?.id
             }
 
@@ -268,17 +319,16 @@ final class TodoStore {
                     }
                 }
             }
+            // connect() verifies the real WebSocket handshake before returning
             try await client.connect()
+            let config = try await client.getServerConfig()
             self.rpcClient = client
-
-            if let config = try? await client.getServerConfig() {
-                self.serverFallbackModel = config.fallbackModelSelection
-            }
+            self.serverFallbackModel = config.fallbackModelSelection
 
             self.connectionStatus = .connected(label: creds.environmentLabel)
             await resubscribeAllLinkedRows()
         } catch T3ClientError.unauthorized {
-            self.connectionStatus = .expired(message: "Session expired. Scan a fresh `t3 pair` QR code.")
+            self.connectionStatus = .expired(message: "Session expired. Scan a fresh `t3 pair --tailscale` QR code.")
         } catch {
             self.connectionStatus = .error(message: error.localizedDescription)
         }
@@ -313,6 +363,7 @@ final class TodoStore {
             subscriptionTasks[threadId]?.cancel()
             subscriptionTasks.removeValue(forKey: threadId)
             projections.removeValue(forKey: threadId)
+            lastAppliedSequence.removeValue(forKey: threadId)
         }
         rows.removeAll { $0.id == row.id }
         recomputeUnfinishedCount()
@@ -321,23 +372,32 @@ final class TodoStore {
 
     func toggleManualDone(_ row: TodoRowModel) async {
         if let threadId = row.threadId {
-            // Linked thread: settle or unsettle on T3 server
+            guard isRowBoundToCurrentEnvironment(row) else {
+                errorBanner = "This task belongs to a different T3 server."
+                return
+            }
+            guard let rpc = rpcClient, connectionStatus.isConnected else {
+                errorBanner = "Connect to your T3 server to update this task."
+                return
+            }
             let targetDone = !row.state.isDone
-            if targetDone {
-                row.state = .done(label: "Done", detail: row.note.isEmpty ? nil : row.note)
-                row.isSettled = true
-                autoSettledThreads.insert(threadId)
-                completedEventCounter += 1
+            do {
+                if targetDone {
+                    try await rpc.settleThread(threadId: threadId)
+                    row.state = .done(label: "Done", detail: row.note.isEmpty ? nil : row.note)
+                    row.isSettled = true
+                    autoSettledThreads.insert(threadId)
+                    completedEventCounter += 1
+                } else {
+                    try await rpc.unsettleThread(threadId: threadId)
+                    row.isSettled = false
+                    autoSettledThreads.remove(threadId)
+                    row.state = .needsYou(label: "Reopened", detail: nil)
+                }
                 recomputeUnfinishedCount()
                 persist()
-                try? await rpcClient?.settleThread(threadId: threadId)
-            } else {
-                row.isSettled = false
-                autoSettledThreads.remove(threadId)
-                row.state = .needsYou(label: "Reopened", detail: nil)
-                recomputeUnfinishedCount()
-                persist()
-                try? await rpcClient?.unsettleThread(threadId: threadId)
+            } catch {
+                errorBanner = "Could not update thread state: \(error.localizedDescription)"
             }
             return
         }
@@ -352,67 +412,113 @@ final class TodoStore {
     // MARK: - Pull to Agent & Thread Actions
 
     func dispatchToAgent(_ row: TodoRowModel) async {
+        // Lock synchronously before the first await to prevent duplicate threads/runs on rapid taps
+        guard !row.isDispatching, !row.state.isWorking else { return }
+        row.isDispatching = true
+        defer { row.isDispatching = false }
+
         errorBanner = nil
 
         if !connectionStatus.isConnected {
             await connectIfConfigured()
         }
-        guard let rpc = rpcClient else {
+        guard let creds = credentials, let rpc = rpcClient, connectionStatus.isConnected else {
             errorBanner = "Connect to a T3 Code server in Settings first."
             return
         }
-        guard let project = selectedProject else {
-            errorBanner = "Select a target T3 project in Settings first."
+
+        // Refuse to send a linked row's task to a different T3 server
+        if row.threadId != nil && !isRowBoundToCurrentEnvironment(row) {
+            errorBanner = "This task is linked to another T3 server."
             return
         }
-        guard let modelSelection = project.defaultModelSelection ?? serverFallbackModel else {
-            errorBanner = T3ClientError.missingModelSelection.localizedDescription
+        if let pending = row.pendingDispatch, pending.environmentId != creds.environmentId {
+            errorBanner = "This task has a pending dispatch on another T3 server."
             return
         }
 
-        // Optimistic immediate transition to working (matches video snap-back feel)
+        // Reuse persisted command/message IDs on retry so T3 replays receipts instead of starting a second run
+        let dispatch: PendingDispatch
+        let modelSelection: T3ModelSelection?
+
+        if let existingPending = row.pendingDispatch {
+            dispatch = existingPending
+            let targetProj = projects.first(where: { $0.id == existingPending.projectId })
+            modelSelection = targetProj?.defaultModelSelection ?? serverFallbackModel
+        } else {
+            guard let project = selectedProject else {
+                errorBanner = "Select a target T3 project in Settings first."
+                return
+            }
+            guard let resolvedModel = project.defaultModelSelection ?? serverFallbackModel else {
+                errorBanner = T3ClientError.missingModelSelection.localizedDescription
+                return
+            }
+            modelSelection = resolvedModel
+
+            let renderedPrompt = PromptTemplate.render(
+                template: promptTemplate,
+                title: row.title,
+                note: row.note
+            )
+            let isNewThread = (row.threadId == nil)
+            let threadId = row.threadId ?? "thread:errand:\(UUID().uuidString.lowercased())"
+            dispatch = PendingDispatch(
+                threadId: threadId,
+                environmentId: creds.environmentId,
+                projectId: project.id,
+                createCommandId: isNewThread ? "cmd:\(UUID().uuidString.lowercased())" : nil,
+                dispatchCommandId: "cmd:\(UUID().uuidString.lowercased())",
+                messageId: "msg:\(UUID().uuidString.lowercased())",
+                promptText: renderedPrompt
+            )
+            row.pendingDispatch = dispatch
+        }
+
+        let previousState = row.state
         row.state = .working(subtitle: "Starting agent…")
         recomputeUnfinishedCount()
         persist()
 
-        let renderedPrompt = PromptTemplate.render(
-            template: promptTemplate,
-            title: row.title,
-            note: row.note
-        )
-
         do {
-            if let existingThreadId = row.threadId {
-                // Retry / nudge on an already linked thread
-                ensureSubscribed(threadId: existingThreadId, rowId: row.id)
-                try await rpc.dispatchMessage(
-                    threadId: existingThreadId,
-                    text: renderedPrompt,
-                    outputSchema: PromptTemplate.outputSchema
-                )
-            } else {
-                let threadId = "thread:errand:\(UUID().uuidString.lowercased())"
+            if let createCmdId = dispatch.createCommandId {
+                guard let resolvedModel = modelSelection else {
+                    throw T3ClientError.missingModelSelection
+                }
                 try await rpc.createThread(
-                    threadId: threadId,
-                    projectId: project.id,
+                    threadId: dispatch.threadId,
+                    projectId: dispatch.projectId,
                     title: row.title,
-                    modelSelection: modelSelection,
-                    runtimeMode: runtimeMode
+                    modelSelection: resolvedModel,
+                    runtimeMode: runtimeMode,
+                    commandId: createCmdId
                 )
-                row.threadId = threadId
+                row.threadId = dispatch.threadId
+                row.threadEnvironmentId = dispatch.environmentId
                 persist()
-
-                // Subscribe BEFORE dispatching message so zero early events are missed
-                ensureSubscribed(threadId: threadId, rowId: row.id)
-
-                try await rpc.dispatchMessage(
-                    threadId: threadId,
-                    text: renderedPrompt,
-                    outputSchema: PromptTemplate.outputSchema
-                )
+            } else if row.threadEnvironmentId == nil {
+                row.threadEnvironmentId = dispatch.environmentId
             }
+
+            // Subscribe BEFORE dispatching message so zero early events are missed
+            ensureSubscribed(threadId: dispatch.threadId, rowId: row.id)
+
+            try await rpc.dispatchMessage(
+                threadId: dispatch.threadId,
+                text: dispatch.promptText,
+                outputSchema: PromptTemplate.outputSchema,
+                commandId: dispatch.dispatchCommandId,
+                messageId: dispatch.messageId
+            )
+
+            // Server accepted the dispatch; clear pending idempotency record
+            row.pendingDispatch = nil
+            persist()
         } catch {
-            row.state = .failed(detail: error.localizedDescription)
+            // Keep `row.pendingDispatch` so a Retry reuses the exact same commandId/messageId
+            row.state = (previousState == .idle && row.threadId == nil)
+                ? .failed(detail: error.localizedDescription)
+                : .failed(detail: error.localizedDescription)
             errorBanner = error.localizedDescription
             recomputeUnfinishedCount()
             persist()
@@ -422,13 +528,23 @@ final class TodoStore {
     func sendReply(to row: TodoRowModel, text: String) async {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let threadId = row.threadId else { return }
+        guard !row.isDispatching else { return }
+        row.isDispatching = true
+        defer { row.isDispatching = false }
+
+        guard isRowBoundToCurrentEnvironment(row) else {
+            errorBanner = "This task is linked to another T3 server."
+            return
+        }
+
         if !connectionStatus.isConnected { await connectIfConfigured() }
-        guard let rpc = rpcClient else {
+        guard let rpc = rpcClient, connectionStatus.isConnected else {
             errorBanner = "Not connected to T3 server."
             return
         }
 
         let isCurrentlyWorking = row.state.isWorking
+        let previousState = row.state
         row.state = .working(subtitle: "Sending reply…")
         autoSettledThreads.remove(threadId)
         recomputeUnfinishedCount()
@@ -443,8 +559,8 @@ final class TodoStore {
                 queueIfActive: isCurrentlyWorking
             )
         } catch {
-            row.state = .failed(detail: error.localizedDescription)
-            errorBanner = error.localizedDescription
+            row.state = previousState
+            errorBanner = "Failed to send reply: \(error.localizedDescription)"
             recomputeUnfinishedCount()
             persist()
         }
@@ -457,14 +573,22 @@ final class TodoStore {
         decision: String? = nil
     ) async {
         guard let threadId = row.threadId else { return }
+        guard !row.isSubmittingRequestResponse else { return }
+        row.isSubmittingRequestResponse = true
+        defer { row.isSubmittingRequestResponse = false }
+
+        guard isRowBoundToCurrentEnvironment(row) else {
+            errorBanner = "This task is linked to another T3 server."
+            return
+        }
+
         if !connectionStatus.isConnected { await connectIfConfigured() }
-        guard let rpc = rpcClient else { return }
+        guard let rpc = rpcClient, connectionStatus.isConnected else {
+            errorBanner = "Not connected to T3 server."
+            return
+        }
 
-        row.pendingRequest = nil
-        row.state = .working(subtitle: "Continuing…")
-        recomputeUnfinishedCount()
-        persist()
-
+        // Keep the pending request card visible until T3 confirms acceptance
         do {
             try await rpc.respondRuntimeRequest(
                 threadId: threadId,
@@ -472,14 +596,30 @@ final class TodoStore {
                 answers: answers,
                 decision: decision
             )
+            row.pendingRequest = nil
+            row.state = .working(subtitle: "Continuing…")
+            recomputeUnfinishedCount()
+            persist()
         } catch {
-            errorBanner = error.localizedDescription
+            errorBanner = "Could not submit response: \(error.localizedDescription)"
         }
     }
 
     func stopAgent(for row: TodoRowModel) async {
-        guard let threadId = row.threadId, let rpc = rpcClient else { return }
-        try? await rpc.stopThread(threadId: threadId)
+        guard let threadId = row.threadId else { return }
+        guard isRowBoundToCurrentEnvironment(row) else {
+            errorBanner = "This task is linked to another T3 server."
+            return
+        }
+        guard let rpc = rpcClient, connectionStatus.isConnected else {
+            errorBanner = "Not connected to T3 server — could not stop agent."
+            return
+        }
+        do {
+            try await rpc.stopThread(threadId: threadId)
+        } catch {
+            errorBanner = "Failed to stop agent: \(error.localizedDescription)"
+        }
     }
 
     func resetPromptTemplate() {
@@ -488,6 +628,14 @@ final class TodoStore {
 
     // MARK: - Subscriptions & Projection Folding
 
+    private func isRowBoundToCurrentEnvironment(_ row: TodoRowModel) -> Bool {
+        guard let creds = credentials else { return false }
+        guard let boundEnv = row.threadEnvironmentId, !boundEnv.isEmpty else {
+            return true
+        }
+        return boundEnv == creds.environmentId
+    }
+
     private func cancelAllSubscriptions() {
         for (_, task) in subscriptionTasks { task.cancel() }
         subscriptionTasks.removeAll()
@@ -495,23 +643,32 @@ final class TodoStore {
 
     private func resubscribeAllLinkedRows() async {
         cancelAllSubscriptions()
+        await resubscribeMissingLinkedRows()
+    }
+
+    private func resubscribeMissingLinkedRows() async {
         for row in rows {
-            if let threadId = row.threadId {
-                ensureSubscribed(threadId: threadId, rowId: row.id)
-            }
+            guard let threadId = row.threadId, isRowBoundToCurrentEnvironment(row) else { continue }
+            ensureSubscribed(threadId: threadId, rowId: row.id)
         }
     }
 
     private func refreshLinkedThreadsViaHTTP() async {
         guard let creds = credentials else { return }
         for row in rows {
-            guard let threadId = row.threadId else { continue }
+            guard let threadId = row.threadId, isRowBoundToCurrentEnvironment(row) else { continue }
             if let bounded = try? await authClient.fetchBoundedThread(
                 baseURL: creds.baseURL,
                 bearerToken: creds.bearerToken,
                 threadId: threadId
             ) {
-                applyProjection(bounded.projection, threadId: threadId, rowId: row.id)
+                applyProjection(
+                    bounded.projection,
+                    sequence: bounded.snapshotSequence,
+                    threadId: threadId,
+                    rowId: row.id,
+                    allowAutoSettle: false
+                )
             }
         }
     }
@@ -521,21 +678,31 @@ final class TodoStore {
         guard let rpc = rpcClient else { return }
 
         let task = Task { [weak self] in
+            defer {
+                self?.subscriptionTasks.removeValue(forKey: threadId)
+            }
             do {
                 let (_, stream) = try await rpc.subscribeThread(threadId: threadId)
-                for await event in stream {
+                for try await event in stream {
                     guard !Task.isCancelled else { break }
                     self?.handleStreamEvent(event, threadId: threadId, rowId: rowId)
                 }
             } catch {
-                // Fall back to bounded HTTP read if stream setup fails
+                guard !Task.isCancelled else { return }
+                // Fall back to bounded HTTP read once if the stream fails; defer clears the entry so reconnect recovers
                 if let self, let creds = self.credentials,
                    let bounded = try? await self.authClient.fetchBoundedThread(
                     baseURL: creds.baseURL,
                     bearerToken: creds.bearerToken,
                     threadId: threadId
                    ) {
-                    self.applyProjection(bounded.projection, threadId: threadId, rowId: rowId)
+                    self.applyProjection(
+                        bounded.projection,
+                        sequence: bounded.snapshotSequence,
+                        threadId: threadId,
+                        rowId: rowId,
+                        allowAutoSettle: false
+                    )
                 }
             }
         }
@@ -543,13 +710,39 @@ final class TodoStore {
     }
 
     private func handleStreamEvent(_ event: T3ThreadStreamEvent, threadId: String, rowId: UUID) {
+        if let seq = event.sequence,
+           let lastSeq = lastAppliedSequence[threadId],
+           seq < lastSeq {
+            return
+        }
         guard let updated = ThreadStateReducer.apply(event: event, to: projections[threadId]) else {
             return
         }
-        applyProjection(updated, threadId: threadId, rowId: rowId)
+        // Only live incremental events trigger auto-settle (never stale cold-start snapshots)
+        let isLiveEvent = (event.kind == "event")
+        applyProjection(
+            updated,
+            sequence: event.sequence,
+            threadId: threadId,
+            rowId: rowId,
+            allowAutoSettle: isLiveEvent
+        )
     }
 
-    private func applyProjection(_ projection: T3ThreadProjection, threadId: String, rowId: UUID) {
+    private func applyProjection(
+        _ projection: T3ThreadProjection,
+        sequence: Int?,
+        threadId: String,
+        rowId: UUID,
+        allowAutoSettle: Bool
+    ) {
+        if let seq = sequence {
+            if let lastSeq = lastAppliedSequence[threadId], seq < lastSeq {
+                return
+            }
+            lastAppliedSequence[threadId] = seq
+        }
+
         projections[threadId] = projection
         guard let row = rows.first(where: { $0.id == rowId }) else { return }
 
@@ -573,13 +766,17 @@ final class TodoStore {
             persist()
         }
 
-        // Auto-settle T3 thread when agent marks task done so Errand and T3's in-tray stay aligned
-        if case .done = nextState,
+        // Guarded auto-settle only on a fresh completion when the thread has no explicit Reopen override
+        if allowAutoSettle,
+           case .done = nextState,
+           !previousState.isDone,
            !projection.thread.isSettled,
+           projection.thread.settledOverride == nil,
+           let snapshotAt = projection.thread.updatedAt,
            !autoSettledThreads.contains(threadId) {
             autoSettledThreads.insert(threadId)
             Task { [weak self] in
-                try? await self?.rpcClient?.settleThread(threadId: threadId)
+                try? await self?.rpcClient?.autoSettleThread(threadId: threadId, snapshotAt: snapshotAt)
             }
         }
     }

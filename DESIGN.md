@@ -8,7 +8,7 @@
 
 Errand is a minimal native iOS todo list that turns any task into a live T3 Code agent thread with a single right-swipe ("pull to agent"). Swiping a row starts a thread in a configured T3 project, streams live agent status updates straight into the row subtitle, and resolves each task to either **Done** (with a crisp two-part summary) or **Needs you** (in amber, ready for a quick reply).
 
-Everything runs directly against a stock T3 Code server (protocol v2, verified against `0.1.14-nightly`) over LAN or Tailscale. No relay server, webhook receiver, hosted backend, custom MCP server, or APNs push infrastructure is required.
+Everything runs directly against a stock T3 Code server (protocol v2, verified against `0.1.14-nightly`) over HTTPS/WSS (`t3 pair --tailscale`). Plaintext HTTP/WS is rejected for all non-loopback hosts (loopback `127.0.0.1` / `localhost` is allowed only for local Simulator and automated tests). No relay server, webhook receiver, hosted backend, custom MCP server, or APNs push infrastructure is required.
 
 ---
 
@@ -51,11 +51,11 @@ GET /.well-known/t3/environment
 Verify `orchestrationProtocolVersion == 2`. Capture `label` (shown in Settings) and `environmentId`.
 
 **Step 2 — Pair (two user paths, same Bearer token result):**
-1. **Scan QR or paste pair link (primary):** User runs `t3 pair --scope orchestration:read --scope orchestration:operate` (or with `--tailscale` for HTTPS over Tailscale Serve). The QR encodes:
+1. **Scan QR or paste pair link (primary):** User runs `t3 pair --tailscale --scope orchestration:read --scope orchestration:operate`. The QR encodes:
    ```
    https://<host>/pair#token=<ONE_TIME_CODE>
    ```
-   Errand extracts the base URL and fragment `token`, then exchanges the one-time token for a **30-day Bearer access token** (`expires_in: 2591999`):
+   Errand extracts the base URL and fragment `token`, enforces HTTPS (rejecting non-loopback `http://` and cross-origin redirects), then exchanges the one-time token for a **30-day Bearer access token** (`expires_in: 2591999`), explicitly requesting `scope=orchestration:read orchestration:operate`:
    ```http
    POST /oauth/token
    Content-Type: application/x-www-form-urlencoded
@@ -64,14 +64,15 @@ Verify `orchestrationProtocolVersion == 2`. Capture `label` (shown in Settings) 
    &subject_token=<ONE_TIME_CODE>
    &subject_token_type=urn:t3:params:oauth:token-type:environment-bootstrap
    &requested_token_type=urn:ietf:params:oauth:token-type:access_token
+   &scope=orchestration%3Aread%20orchestration%3Aoperate
    &client_label=Errand
    &client_device_type=mobile
    &client_os=iOS
    ```
-   *(Important: `/oauth/token` requires `application/x-www-form-urlencoded`, not JSON.)*
-2. **Manual / long-lived token (power-user fallback):** User enters Server URL plus either a one-time pairing code or a pre-issued bearer token from `t3 auth session issue --scope orchestration:read --scope orchestration:operate --ttl 365d --token-only`.
+   *(Important: `/oauth/token` requires `application/x-www-form-urlencoded`, not JSON. Errand verifies both the returned `scope` and `GET /api/auth/session`'s `permissions` array and refuses to save any token with broader or missing permissions.)*
+2. **Manual / long-lived token (power-user fallback):** User enters an HTTPS Server URL plus either a one-time pairing code or a pre-issued bearer token from `t3 auth session issue --scope orchestration:read --scope orchestration:operate --ttl 365d --token-only` (likewise refused if `permissions` are broader than `orchestration:read` + `orchestration:operate`).
 
-Store `{ serverBaseURL, bearerToken, environmentLabel, expiresAt }` in Keychain (`kSecAttrAccessibleAfterFirstUnlock`). Validate with `GET /api/auth/session` (`Authorization: Bearer <token>`).
+Store `{ environmentId, serverBaseURL, bearerToken, environmentLabel, expiresAt }` in Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, surfacing Keychain write/delete errors). Validate with `GET /api/auth/session` (`Authorization: Bearer <token>`).
 
 *Note on expiry:* Plain Bearer sessions cannot self-renew at `/oauth/token` (renewal requires DPoP); on HTTP 401 after 30 days, Errand shows a one-tap "Reconnect" banner to scan a fresh QR while keeping all local todos and `threadId` links intact.
 
@@ -249,7 +250,7 @@ Even if an agent skips `t3_submit_output`, delegates to subagents between runs, 
 5. **Failed / interrupted / cancelled latest run:**
    → `.failed(detail: lastError ?? "Stopped")`.
 6. **Most recent run that has a `t3_submit_output` payload (`lastOutput`):**
-   - `state == "done"` → `.done(label: lastOutput.label, detail: lastOutput.detail)` — Errand also dispatches `thread.settle` so the app and T3's thread list stay aligned.
+   - `state == "done"` → `.done(label: lastOutput.label, detail: lastOutput.detail)` (unless `thread.settledOverride == "active"` with no fresher post-reopen output, in which case the explicit Reopen is honoured as `.needsYou(label: "Reopened")`). On fresh live transitions to `done`, Errand dispatches T3's guarded `thread.auto-settle` (`snapshotAt: thread.updatedAt`) so the app and T3's thread list stay aligned without undoing a reopen.
    - `state == "needs_you"` → `.needsYou(label: lastOutput.label, detail: lastOutput.detail)`.
    - `state == "working"` (all runs & subagents ended without a final update) → `.needsYou(label: "Needs you", detail: firstLineOfLastAssistantMessage ?? lastOutput.detail)`.
 7. **Unsettled completed run with no `output` on any run:**

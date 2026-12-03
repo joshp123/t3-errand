@@ -150,15 +150,20 @@ struct TodoDetailSheet: View {
             Task { await store.dispatchToAgent(row) }
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: "target")
-                Text("Send to Agent")
+                if row.isDispatching {
+                    ProgressView().tint(.black)
+                } else {
+                    Image(systemName: "target")
+                }
+                Text(row.isDispatching ? "Starting Agent…" : "Send to Agent")
                     .fontWeight(.semibold)
             }
             .foregroundStyle(Color.black)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 13)
-            .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(row.isDispatching ? Color(white: 0.7) : Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
+        .disabled(row.isDispatching || row.state.isWorking)
         .accessibilityIdentifier("detail-send-to-agent-button")
     }
 
@@ -168,37 +173,72 @@ struct TodoDetailSheet: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
                 Circle().fill(Color.errandAmber).frame(width: 8, height: 8)
-                Text(pending.isApproval ? "Approval needed" : "Agent question")
+                Text(pending.isApproval ? approvalHeader(pending) : "Agent question")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color.errandAmber)
+                Spacer()
+                if row.isSubmittingRequestResponse {
+                    ProgressView().scaleEffect(0.8)
+                }
             }
 
             if pending.isApproval {
-                Text(pending.summary)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Color.white)
-                HStack(spacing: 10) {
-                    Button("Allow") {
-                        Task {
-                            await store.respondToPendingRequest(row: row, requestId: pending.requestId, decision: "accept")
-                        }
+                if pending.canApproveInApp {
+                    if let prompt = pending.prompt, !prompt.isEmpty {
+                        Text(prompt)
+                            .font(.system(size: 14, design: .monospaced))
+                            .foregroundStyle(Color.white)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.black)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    if let reason = pending.reason, !reason.isEmpty {
+                        Text(reason)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Color.errandSecondaryText)
+                    }
 
-                    Button("Decline") {
-                        Task {
-                            await store.respondToPendingRequest(row: row, requestId: pending.requestId, decision: "decline")
+                    VStack(spacing: 8) {
+                        ForEach(pending.approvalOptions) { option in
+                            let isDestructiveOrDecline = option.decision == "decline" || option.decision == "cancel"
+                            Button {
+                                Task {
+                                    await store.respondToPendingRequest(
+                                        row: row,
+                                        requestId: pending.requestId,
+                                        decision: option.decision
+                                    )
+                                }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(option.label)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(isDestructiveOrDecline ? Color.white : Color.black)
+                                    if let warning = option.warning, !warning.isEmpty {
+                                        Text(warning)
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(isDestructiveOrDecline ? Color.errandAmber : Color.black.opacity(0.72))
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 10)
+                                .background(
+                                    isDestructiveOrDecline ? Color(white: 0.2) : Color.white,
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
+                            }
+                            .disabled(row.isSubmittingRequestResponse)
                         }
                     }
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(Color.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(Color(white: 0.2), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                } else {
+                    Text("Approve in T3 Code")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                    Text("This approval request doesn't include full operation details for mobile review. Open the thread in T3 Code to inspect and approve it.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.errandSecondaryText)
                 }
             } else if !pending.questions.isEmpty {
                 ForEach(pending.questions) { q in
@@ -234,6 +274,7 @@ struct TodoDetailSheet: View {
                                     .padding(10)
                                     .background(selected ? Color.white : Color(white: 0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                                 }
+                                .disabled(row.isSubmittingRequestResponse)
                             }
                         } else {
                             TextField("Your answer…", text: answerBinding(for: q.id))
@@ -253,6 +294,7 @@ struct TodoDetailSheet: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
                 .background(Color.errandAmber, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .disabled(row.isSubmittingRequestResponse)
             }
         }
         .padding(16)
@@ -261,6 +303,13 @@ struct TodoDetailSheet: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(Color.errandAmber.opacity(0.45), lineWidth: 1)
         }
+    }
+
+    private func approvalHeader(_ pending: PendingRequestPresentation) -> String {
+        if let appName = pending.appName, !appName.isEmpty {
+            return "Approval needed · \(appName)"
+        }
+        return "Approval needed · \(pending.kind)"
     }
 
     private func answerBinding(for questionId: String) -> Binding<String> {
@@ -338,6 +387,6 @@ struct TodoDetailSheet: View {
     }
 
     private var canSendReply: Bool {
-        !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !row.isDispatching && !replyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }

@@ -50,6 +50,11 @@ public enum JSONValue: Codable, Equatable, Sendable {
         return nil
     }
 
+    public var intValue: Int? {
+        if case .int(let i) = self { return i }
+        return nil
+    }
+
     public var objectValue: [String: JSONValue]? {
         if case .object(let o) = self { return o }
         return nil
@@ -102,7 +107,12 @@ public struct T3SessionState: Codable, Equatable, Sendable {
     public let authenticated: Bool
     public let sessionId: String?
     public let scopes: [String]?
+    public let permissions: [String]?
     public let expiresAt: String?
+
+    public var effectivePermissions: [String] {
+        permissions ?? scopes ?? []
+    }
 }
 
 public struct T3WebSocketTicket: Codable, Equatable, Sendable {
@@ -267,6 +277,7 @@ public struct T3Thread: Codable, Equatable, Sendable {
     public var activeProviderThreadId: String?
     public var settledOverride: String?
     public var settledAt: String?
+    public var unsettledAt: String?
     public var snoozedUntil: String?
     public var snoozedAt: String?
     public var archivedAt: String?
@@ -279,6 +290,7 @@ public struct T3Thread: Codable, Equatable, Sendable {
         activeProviderThreadId: String? = nil,
         settledOverride: String? = nil,
         settledAt: String? = nil,
+        unsettledAt: String? = nil,
         snoozedUntil: String? = nil,
         snoozedAt: String? = nil,
         archivedAt: String? = nil,
@@ -290,6 +302,7 @@ public struct T3Thread: Codable, Equatable, Sendable {
         self.activeProviderThreadId = activeProviderThreadId
         self.settledOverride = settledOverride
         self.settledAt = settledAt
+        self.unsettledAt = unsettledAt
         self.snoozedUntil = snoozedUntil
         self.snoozedAt = snoozedAt
         self.archivedAt = archivedAt
@@ -416,6 +429,20 @@ public struct T3RuntimeRequest: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+public struct T3ApprovalOption: Codable, Equatable, Identifiable, Sendable {
+    public let decision: String
+    public let label: String
+    public let warning: String?
+
+    public var id: String { decision }
+
+    public init(decision: String, label: String, warning: String? = nil) {
+        self.decision = decision
+        self.label = label
+        self.warning = warning
+    }
+}
+
 public struct T3UserInputQuestion: Codable, Equatable, Identifiable, Sendable {
     public struct Option: Codable, Equatable, Sendable {
         public let label: String
@@ -449,6 +476,11 @@ public struct T3TurnItem: Codable, Equatable, Identifiable, Sendable {
     public let title: String?
     public let streaming: Bool?
     public let requestId: String?
+    public let requestKind: String?
+    public let prompt: String?
+    public let reason: String?
+    public let appName: String?
+    public let options: [T3ApprovalOption]?
     public let questions: [T3UserInputQuestion]?
     public let message: String?
     public let detail: String?
@@ -464,6 +496,11 @@ public struct T3TurnItem: Codable, Equatable, Identifiable, Sendable {
         title: String? = nil,
         streaming: Bool? = nil,
         requestId: String? = nil,
+        requestKind: String? = nil,
+        prompt: String? = nil,
+        reason: String? = nil,
+        appName: String? = nil,
+        options: [T3ApprovalOption]? = nil,
         questions: [T3UserInputQuestion]? = nil,
         message: String? = nil,
         detail: String? = nil,
@@ -478,6 +515,11 @@ public struct T3TurnItem: Codable, Equatable, Identifiable, Sendable {
         self.title = title
         self.streaming = streaming
         self.requestId = requestId
+        self.requestKind = requestKind
+        self.prompt = prompt
+        self.reason = reason
+        self.appName = appName
+        self.options = options
         self.questions = questions
         self.message = message
         self.detail = detail

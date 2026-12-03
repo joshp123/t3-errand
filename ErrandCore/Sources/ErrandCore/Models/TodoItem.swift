@@ -51,6 +51,37 @@ public enum AgentRowState: Codable, Equatable, Sendable {
     }
 }
 
+/// Persisted idempotency identifiers for an in-flight or unacknowledged dispatch.
+/// Reusing the same `commandId` values lets T3 Code replay its command receipt
+/// instead of creating a duplicate thread or duplicate agent run on retry.
+public struct PendingDispatch: Codable, Equatable, Sendable {
+    public let threadId: String
+    public let environmentId: String
+    public let projectId: String
+    public let createCommandId: String?
+    public let dispatchCommandId: String
+    public let messageId: String
+    public let promptText: String
+
+    public init(
+        threadId: String,
+        environmentId: String,
+        projectId: String,
+        createCommandId: String?,
+        dispatchCommandId: String,
+        messageId: String,
+        promptText: String
+    ) {
+        self.threadId = threadId
+        self.environmentId = environmentId
+        self.projectId = projectId
+        self.createCommandId = createCommandId
+        self.dispatchCommandId = dispatchCommandId
+        self.messageId = messageId
+        self.promptText = promptText
+    }
+}
+
 public struct TodoItem: Codable, Equatable, Identifiable, Sendable {
     public let id: UUID
     public var title: String
@@ -58,6 +89,8 @@ public struct TodoItem: Codable, Equatable, Identifiable, Sendable {
     public var createdAt: Date
     public var manualDone: Bool
     public var threadId: String?
+    public var threadEnvironmentId: String?
+    public var pendingDispatch: PendingDispatch?
     public var cachedState: AgentRowState
 
     public init(
@@ -67,6 +100,8 @@ public struct TodoItem: Codable, Equatable, Identifiable, Sendable {
         createdAt: Date = Date(),
         manualDone: Bool = false,
         threadId: String? = nil,
+        threadEnvironmentId: String? = nil,
+        pendingDispatch: PendingDispatch? = nil,
         cachedState: AgentRowState = .idle
     ) {
         self.id = id
@@ -75,6 +110,8 @@ public struct TodoItem: Codable, Equatable, Identifiable, Sendable {
         self.createdAt = createdAt
         self.manualDone = manualDone
         self.threadId = threadId
+        self.threadEnvironmentId = threadEnvironmentId
+        self.pendingDispatch = pendingDispatch
         self.cachedState = cachedState
     }
 }

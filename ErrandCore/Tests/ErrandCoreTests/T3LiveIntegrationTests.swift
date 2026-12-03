@@ -61,12 +61,23 @@ struct T3LiveIntegrationTests {
         )
 
         let threadId = "thread:errand-live-test:\(UUID().uuidString.lowercased())"
+        let createCmdId = "cmd:create:\(UUID().uuidString.lowercased())"
         try await rpc.createThread(
             threadId: threadId,
             projectId: projectId,
             title: "Check dinner options in dinner-options.txt",
             modelSelection: modelSelection,
-            runtimeMode: .fullAccess
+            runtimeMode: .fullAccess,
+            commandId: createCmdId
+        )
+        // Replaying thread.create with the same commandId must be idempotent
+        try await rpc.createThread(
+            threadId: threadId,
+            projectId: projectId,
+            title: "Check dinner options in dinner-options.txt",
+            modelSelection: modelSelection,
+            runtimeMode: .fullAccess,
+            commandId: createCmdId
         )
 
         let (_, stream) = try await rpc.subscribeThread(threadId: threadId)
@@ -76,24 +87,30 @@ struct T3LiveIntegrationTests {
             title: "Check dinner options",
             note: ""
         )
-        try await rpc.dispatchMessage(threadId: threadId, text: prompt)
+        let dispatchCmdId = "cmd:dispatch:\(UUID().uuidString.lowercased())"
+        let messageId = "msg:\(UUID().uuidString.lowercased())"
+        try await rpc.dispatchMessage(threadId: threadId, text: prompt, commandId: dispatchCmdId, messageId: messageId)
+        // Replaying message.dispatch with the same commandId/messageId must deduplicate (no second run)
+        try await rpc.dispatchMessage(threadId: threadId, text: prompt, commandId: dispatchCmdId, messageId: messageId)
 
-        let seenStates: [AgentRowState] = await withTaskGroup(of: [AgentRowState]?.self) { group in
+        let result: (states: [AgentRowState], lastProjection: T3ThreadProjection?) = await withTaskGroup(of: ([AgentRowState], T3ThreadProjection?)?.self) { group in
             group.addTask {
                 var projection: T3ThreadProjection?
                 var states: [AgentRowState] = []
-                for await event in stream {
-                    projection = ThreadStateReducer.apply(event: event, to: projection)
-                    if let p = projection {
-                        let state = ThreadStateReducer.reduce(projection: p)
-                        if states.last != state {
-                            states.append(state)
+                do {
+                    for try await event in stream {
+                        projection = ThreadStateReducer.apply(event: event, to: projection)
+                        if let p = projection {
+                            let state = ThreadStateReducer.reduce(projection: p)
+                            if states.last != state {
+                                states.append(state)
+                            }
+                            if state.isDone { return (states, p) }
+                            if case .failed = state { return (states, p) }
                         }
-                        if state.isDone { return states }
-                        if case .failed = state { return states }
                     }
-                }
-                return states
+                } catch {}
+                return (states, projection)
             }
             group.addTask {
                 try? await Task.sleep(for: .seconds(45))
@@ -101,15 +118,17 @@ struct T3LiveIntegrationTests {
             }
             let first = await group.next() ?? nil
             group.cancelAll()
-            return first ?? []
+            return first ?? ([], nil)
         }
 
-        let sawWorking = seenStates.contains { $0.isWorking }
+        let sawWorking = result.states.contains { $0.isWorking }
         #expect(sawWorking)
-        #expect(seenStates.last?.isDone == true)
+        #expect(result.states.last?.isDone == true)
+        #expect(result.lastProjection?.runs.count == 1)
 
-        // 5. Settle the thread (matching Errand's auto-settle behavior)
-        try await rpc.settleThread(threadId: threadId)
+        // 5. Guarded auto-settle (matching Errand's fresh-completion auto-settle)
+        let snapshotAt = try #require(result.lastProjection?.thread.updatedAt)
+        try await rpc.autoSettleThread(threadId: threadId, snapshotAt: snapshotAt)
 
         // 6. Verify cold-start HTTP fetch preserves settled state & output
         let bounded = try await auth.fetchBoundedThread(
@@ -118,6 +137,7 @@ struct T3LiveIntegrationTests {
             threadId: threadId
         )
         #expect(bounded.projection.thread.isSettled == true)
+        #expect(bounded.projection.runs.count == 1)
         let coldState = ThreadStateReducer.reduce(projection: bounded.projection)
         #expect(coldState.isDone == true)
 

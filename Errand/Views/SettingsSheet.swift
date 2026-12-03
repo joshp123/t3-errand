@@ -106,11 +106,11 @@ struct SettingsSheet: View {
                 .padding(.vertical, 4)
 
                 DisclosureGroup("Manual server & token") {
-                    TextField("Server URL (https://… or http://192.168.x.x:3773)", text: $manualServerURL)
+                    TextField("Server URL (https://your-host.ts.net)", text: $manualServerURL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
-                    SecureField(useBearerMode ? "Bearer access token" : "One-time pairing code", text: $manualToken)
+                    SecureField(useBearerMode ? "Scoped bearer access token" : "One-time pairing code", text: $manualToken)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     Toggle("Long-lived bearer token", isOn: $useBearerMode)
@@ -129,7 +129,7 @@ struct SettingsSheet: View {
         } header: {
             Text("T3 Code Server")
         } footer: {
-            Text("Run `t3 pair --tailscale --scope orchestration:read --scope orchestration:operate` on your host for HTTPS over Tailscale, or `t3 pair` on your LAN.")
+            Text("Run `t3 pair --tailscale --scope orchestration:read --scope orchestration:operate` on your host. HTTPS is required; tokens with broader permissions are refused.")
         }
     }
 
