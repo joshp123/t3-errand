@@ -66,6 +66,8 @@ Errand uses zero third-party dependencies and requires no paid Apple Developer e
 3. Plug in your iPhone, select it as the run destination, and press **⌘R**.
 4. On your iPhone, trust your developer certificate under **Settings → General → VPN & Device Management** (required once for free personal signing).
 
+With a free Apple ID, the installed app expires after 7 days; rebuild from Xcode to renew it.
+
 ## Running tests
 
 Core networking and reducer unit tests (pure Swift, zero dependencies):
