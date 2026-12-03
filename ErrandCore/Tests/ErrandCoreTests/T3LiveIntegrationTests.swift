@@ -8,14 +8,18 @@ import Testing
 @Suite("Live T3 Server Integration")
 struct T3LiveIntegrationTests {
 
-    @Test("Full Swift client loop: pair -> create -> live callbacks -> settle -> cold fetch -> cleanup")
+    static let liveEnvironmentPresent = ["ERRAND_LIVE_T3_URL", "ERRAND_LIVE_PAIRING_TOKEN", "ERRAND_LIVE_PROJECT_ID"]
+        .allSatisfy { ProcessInfo.processInfo.environment[$0] != nil }
+
+    @Test(
+        "Full Swift client loop: pair -> create -> live callbacks -> settle -> cold fetch -> cleanup",
+        .enabled(if: liveEnvironmentPresent, "set ERRAND_LIVE_T3_URL, ERRAND_LIVE_PAIRING_TOKEN and ERRAND_LIVE_PROJECT_ID")
+    )
     func liveServerEndToEnd() async throws {
         let env = ProcessInfo.processInfo.environment
-        guard let urlStr = env["ERRAND_LIVE_T3_URL"],
-              let pairingToken = env["ERRAND_LIVE_PAIRING_TOKEN"],
-              let projectId = env["ERRAND_LIVE_PROJECT_ID"] else {
-            return // Offline unit test run
-        }
+        let urlStr = try #require(env["ERRAND_LIVE_T3_URL"])
+        let pairingToken = try #require(env["ERRAND_LIVE_PAIRING_TOKEN"])
+        let projectId = try #require(env["ERRAND_LIVE_PROJECT_ID"])
 
         let baseURL = try T3AuthClient.normalizeBaseURL(urlStr)
         let auth = T3AuthClient()

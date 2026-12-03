@@ -2,6 +2,8 @@
 
 A minimal native iOS todo list that turns any task into a live **T3 Code** agent thread with a single right-swipe ("pull to agent").
 
+<p align="center"><img src="docs/errand-demo.gif" width="300" alt="Pulling todos to agents: two finish as Booked and Canceled, one asks for input as Needs you"></p>
+
 Pull a todo right to hand it off to an agent in your chosen T3 project. Watch live status updates stream straight into the row subtitle until the task resolves as **Done** (settling the thread in T3 Code) or **Needs you** (in amber, ready for a quick inline reply).
 
 Everything talks directly to a stock T3 Code server (protocol v2) over Tailscale HTTPS or your local network — no relay server, webhook receiver, hosted backend, custom MCP server, or paid Apple Developer account required.
@@ -57,7 +59,7 @@ t3 auth session issue \
 
 Errand uses zero third-party dependencies and requires no paid Apple Developer entitlements (no APNs, iCloud, or App Groups).
 
-1. Clone this repository and open `Errand.xcodeproj` in Xcode (Xcode 16+ / iOS 18+ deployment target).
+1. Clone this repository and open `Errand.xcodeproj` in Xcode. It is built and tested with Xcode 27.2; the deployment target is iOS 18.
 2. Select the **Errand** target → **Signing & Capabilities**:
    - Choose your personal Apple ID under **Team**.
    - Change **Bundle Identifier** from `dev.errand.ios` to something unique (for example `com.yourname.errand`).
