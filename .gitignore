@@ -1,0 +1,10 @@
+.DS_Store
+*.xcuserstate
+xcuserdata/
+DerivedData/
+.build/
+ErrandCore/.build/
+.swiftpm/
+*.ipa
+*.dSYM.zip
+*.dSYM

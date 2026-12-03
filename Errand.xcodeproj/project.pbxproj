@@ -1,0 +1,436 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000010000000000000001 /* ErrandApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000001 /* ErrandApp.swift */; };
+		A10000020000000000000001 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000020000000000000001 /* KeychainStore.swift */; };
+		A10000030000000000000001 /* TodoStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000030000000000000001 /* TodoStore.swift */; };
+		A10000040000000000000001 /* StatusIndicatorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000040000000000000001 /* StatusIndicatorView.swift */; };
+		A10000050000000000000001 /* SwipeableTodoRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000050000000000000001 /* SwipeableTodoRow.swift */; };
+		A10000060000000000000001 /* TodoListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000060000000000000001 /* TodoListView.swift */; };
+		A10000070000000000000001 /* TodoDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000070000000000000001 /* TodoDetailSheet.swift */; };
+		A10000080000000000000001 /* SettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000080000000000000001 /* SettingsSheet.swift */; };
+		A10000090000000000000001 /* QRScannerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000090000000000000001 /* QRScannerSheet.swift */; };
+		A100000A0000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B100000A0000000000000001 /* Assets.xcassets */; };
+		A100000B0000000000000001 /* ErrandCore in Frameworks */ = {isa = PBXBuildFile; productRef = P10000020000000000000001 /* ErrandCore */; };
+		A20000010000000000000001 /* ErrandUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000010000000000000001 /* ErrandUITests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		C10000010000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D00000010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = T10000010000000000000001;
+			remoteInfo = Errand;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		B10000010000000000000001 /* ErrandApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrandApp.swift; sourceTree = "<group>"; };
+		B10000020000000000000001 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		B10000030000000000000001 /* TodoStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoStore.swift; sourceTree = "<group>"; };
+		B10000040000000000000001 /* StatusIndicatorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusIndicatorView.swift; sourceTree = "<group>"; };
+		B10000050000000000000001 /* SwipeableTodoRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwipeableTodoRow.swift; sourceTree = "<group>"; };
+		B10000060000000000000001 /* TodoListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoListView.swift; sourceTree = "<group>"; };
+		B10000070000000000000001 /* TodoDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodoDetailSheet.swift; sourceTree = "<group>"; };
+		B10000080000000000000001 /* SettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSheet.swift; sourceTree = "<group>"; };
+		B10000090000000000000001 /* QRScannerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerSheet.swift; sourceTree = "<group>"; };
+		B100000A0000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B100000B0000000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B20000010000000000000001 /* ErrandUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrandUITests.swift; sourceTree = "<group>"; };
+		B90000010000000000000001 /* Errand.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Errand.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B90000020000000000000001 /* ErrandUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ErrandUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		F10000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A100000B0000000000000001 /* ErrandCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F20000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		G00000010000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				G10000010000000000000001 /* Errand */,
+				G20000010000000000000001 /* ErrandUITests */,
+				G90000010000000000000001 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		G10000010000000000000001 /* Errand */ = {
+			isa = PBXGroup;
+			children = (
+				G10000020000000000000001 /* App */,
+				G10000030000000000000001 /* Storage */,
+				G10000040000000000000001 /* State */,
+				G10000050000000000000001 /* Views */,
+				B100000A0000000000000001 /* Assets.xcassets */,
+				B100000B0000000000000001 /* Info.plist */,
+			);
+			path = Errand;
+			sourceTree = "<group>";
+		};
+		G10000020000000000000001 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				B10000010000000000000001 /* ErrandApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		G10000030000000000000001 /* Storage */ = {
+			isa = PBXGroup;
+			children = (
+				B10000020000000000000001 /* KeychainStore.swift */,
+			);
+			path = Storage;
+			sourceTree = "<group>";
+		};
+		G10000040000000000000001 /* State */ = {
+			isa = PBXGroup;
+			children = (
+				B10000030000000000000001 /* TodoStore.swift */,
+			);
+			path = State;
+			sourceTree = "<group>";
+		};
+		G10000050000000000000001 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				B10000040000000000000001 /* StatusIndicatorView.swift */,
+				B10000050000000000000001 /* SwipeableTodoRow.swift */,
+				B10000060000000000000001 /* TodoListView.swift */,
+				B10000070000000000000001 /* TodoDetailSheet.swift */,
+				B10000080000000000000001 /* SettingsSheet.swift */,
+				B10000090000000000000001 /* QRScannerSheet.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		G20000010000000000000001 /* ErrandUITests */ = {
+			isa = PBXGroup;
+			children = (
+				B20000010000000000000001 /* ErrandUITests.swift */,
+			);
+			path = ErrandUITests;
+			sourceTree = "<group>";
+		};
+		G90000010000000000000001 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B90000010000000000000001 /* Errand.app */,
+				B90000020000000000000001 /* ErrandUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		T10000010000000000000001 /* Errand */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = L10000010000000000000001 /* Build configuration list for PBXNativeTarget "Errand" */;
+			buildPhases = (
+				S10000010000000000000001 /* Sources */,
+				F10000010000000000000001 /* Frameworks */,
+				R10000010000000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = Errand;
+			packageProductDependencies = (
+				P10000020000000000000001 /* ErrandCore */,
+			);
+			productName = Errand;
+			productReference = B90000010000000000000001 /* Errand.app */;
+			productType = "com.apple.product-type.application";
+		};
+		T20000010000000000000001 /* ErrandUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = L20000010000000000000001 /* Build configuration list for PBXNativeTarget "ErrandUITests" */;
+			buildPhases = (
+				S20000010000000000000001 /* Sources */,
+				F20000010000000000000001 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				D20000010000000000000001 /* PBXTargetDependency */,
+			);
+			name = ErrandUITests;
+			productName = ErrandUITests;
+			productReference = B90000020000000000000001 /* ErrandUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		D00000010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+				TargetAttributes = {
+					T10000010000000000000001 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					T20000010000000000000001 = {
+						CreatedOnToolsVersion = 27.2;
+						TestTargetID = T10000010000000000000001;
+					};
+				};
+			};
+			buildConfigurationList = L00000010000000000000001 /* Build configuration list for PBXProject "Errand" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = G00000010000000000000001;
+			packageReferences = (
+				P10000010000000000000001 /* XCLocalSwiftPackageReference "ErrandCore" */,
+			);
+			productRefGroup = G90000010000000000000001 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				T10000010000000000000001 /* Errand */,
+				T20000010000000000000001 /* ErrandUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		R10000010000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A100000A0000000000000001 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		S10000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000010000000000000001 /* ErrandApp.swift in Sources */,
+				A10000020000000000000001 /* KeychainStore.swift in Sources */,
+				A10000030000000000000001 /* TodoStore.swift in Sources */,
+				A10000040000000000000001 /* StatusIndicatorView.swift in Sources */,
+				A10000050000000000000001 /* SwipeableTodoRow.swift in Sources */,
+				A10000060000000000000001 /* TodoListView.swift in Sources */,
+				A10000070000000000000001 /* TodoDetailSheet.swift in Sources */,
+				A10000080000000000000001 /* SettingsSheet.swift in Sources */,
+				A10000090000000000000001 /* QRScannerSheet.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		S20000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A20000010000000000000001 /* ErrandUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		D20000010000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = T10000010000000000000001 /* Errand */;
+			targetProxy = C10000010000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		E00000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		E00000020000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		E10000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Errand/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.errand.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		E10000020000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Errand/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.errand.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		E20000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.errand.ios.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Errand;
+			};
+			name = Debug;
+		};
+		E20000020000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.errand.ios.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = Errand;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		L00000010000000000000001 /* Build configuration list for PBXProject "Errand" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E00000010000000000000001 /* Debug */,
+				E00000020000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		L10000010000000000000001 /* Build configuration list for PBXNativeTarget "Errand" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E10000010000000000000001 /* Debug */,
+				E10000020000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		L20000010000000000000001 /* Build configuration list for PBXNativeTarget "ErrandUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E20000010000000000000001 /* Debug */,
+				E20000020000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		P10000010000000000000001 /* XCLocalSwiftPackageReference "ErrandCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ErrandCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		P10000020000000000000001 /* ErrandCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = P10000010000000000000001 /* XCLocalSwiftPackageReference "ErrandCore" */;
+			productName = ErrandCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = D00000010000000000000001 /* Project object */;
+}

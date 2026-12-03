@@ -235,25 +235,27 @@ Use `t3_submit_output` to keep their mobile todo list updated (you may call it m
 
 ### 3.4 Deterministic UI State Reducer (With Native Fallbacks)
 
-Even if an agent skips `t3_submit_output`, or the user continues the thread from T3 desktop/web (where no `outputSchema` is attached), the row state never gets stuck. Derive `AgentRowState` from the thread projection using strict precedence:
+Even if an agent skips `t3_submit_output`, delegates to subagents between runs, or the user continues the thread from T3 desktop/web (where no `outputSchema` is attached), the row state rests on T3's own in-tray and background-work state — with the callback supplying the words. Derive `AgentRowState` from the thread projection using strict precedence:
 
 1. **Pending runtime request (`runtimeRequests` has `status == "pending"`):**
    → `.needsYou(label: "Needs you", detail: requestSummary)` (e.g. question prompt or `"Approval needed"`).
-2. **Active run (`latestRun.status` ∈ `preparing | queued | starting | running | waiting`):**
-   → `.working(subtitle)`:
-   - If `latestRun.output` exists (submitted during this run): join `label` and `detail` with `" · "`.
-   - Else fallback to latest active `tool_call` title (if any) or `"Working…"`.
-3. **Latest run has `output` from `t3_submit_output`:**
-   - `state == "done"` → `.done(label: output.label, detail: output.detail)`
-   - `state == "needs_you"` → `.needsYou(label: output.label, detail: output.detail)`
-   - `state == "working"` (agent ended turn without final update) → if `thread.settledAt != nil` then `.done("Done", output.detail)` else `.needsYou("Needs you", firstLineOfLastAssistantMessage)`.
-4. **No `output` on latest run (desktop reply or skipped tool):**
-   - `latestRun.status == "failed"` → `.failed(detail: lastError ?? "Failed")`
-   - `thread.settledAt != nil` → `.done(label: "Done", detail: firstLineOfLastAssistantMessage)`
-   - `latestRun.status == "completed"` → `.needsYou(label: "Needs you", detail: firstLineOfLastAssistantMessage)`
-   - `latestRun.status` ∈ `interrupted | cancelled` → `.failed(detail: "Stopped")`
-5. **No linked `threadId`:**
-   → `.idle` (or `.manualDone` if the user tapped the circle directly).
+2. **Thread-level working state (matches T3's own background-work model):**
+   `isThreadWorking` is true if any run has active status (`preparing | queued | starting | running | waiting`), **or** any subagent in `projection.subagents` has active status (`pending | running | waiting`), **or** the active `providerThread` has non-empty `pendingBackgroundTasks`, **or** any background `turnItem` (`command_execution | dynamic_tool | subagent`) on a non-rolled-back run is still `pending | running | waiting`.
+   → `.working(subtitle)` using the most recent run's `output` (if `working`), else active subagent title/progress, else active tool title, else `"Working…"`. This keeps the row smoothly working across delegation gaps between parent runs.
+3. **Settled thread (`thread.isSettled`: `settledAt != nil` and `settledOverride != "active"`):**
+   → `.done(label, detail)` taking words from the **most recent run that has an `output`** (never wiped by a later wake-up run with no `outputSchema`), or `"Done"` + first line of last assistant message.
+4. **Snoozed thread (`thread.snoozedUntil` in the future):**
+   → muted `.waiting(until: snoozedUntil, detail: lastOutputDetail)` (`Waiting · Dec 10`), not amber `"Needs you"`.
+5. **Failed / interrupted / cancelled latest run:**
+   → `.failed(detail: lastError ?? "Stopped")`.
+6. **Most recent run that has a `t3_submit_output` payload (`lastOutput`):**
+   - `state == "done"` → `.done(label: lastOutput.label, detail: lastOutput.detail)` — Errand also dispatches `thread.settle` so the app and T3's thread list stay aligned.
+   - `state == "needs_you"` → `.needsYou(label: lastOutput.label, detail: lastOutput.detail)`.
+   - `state == "working"` (all runs & subagents ended without a final update) → `.needsYou(label: "Needs you", detail: firstLineOfLastAssistantMessage ?? lastOutput.detail)`.
+7. **Unsettled completed run with no `output` on any run:**
+   → `.needsYou(label: "Needs you", detail: firstLineOfLastAssistantMessage)`.
+8. **No linked `threadId`:**
+   → `.idle` (or `.manualDone` if checked off locally).
 
 ---
 
@@ -297,7 +299,7 @@ System `.swipeActions` renders tinted iOS action tiles and requires a ~60% scree
 
 **SwiftUI implementation (`SwipeableTodoRow`):**
 - Place rows inside a `ScrollView` + `VStack(spacing: 0)` inside the clipped rounded card (`.clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))`).
-- Attach a single horizontal `DragGesture(minimumDistance: 12)` guarded so it only locks on horizontal drags (`abs(value.translation.width) > abs(value.translation.height) * 1.25`), preserving native vertical scrolling without conflict.
+- Attach a direction-locked `UIGestureRecognizerRepresentable` wrapping `UIPanGestureRecognizer` whose delegate `gestureRecognizerShouldBegin(_:)` requires `velocity.x > 0 && abs(velocity.x) > abs(velocity.y) * 1.4`. Vertical drags never begin the row recognizer and go straight to `ScrollView` with native physics.
 - **Drag curve:**
   - Leading drag (`dx > 0`, enabled when state is `.idle`, `.needsYou`, or `.failed`): `offset = dx <= 96 ? dx : 96 + (dx - 96) * 0.28` (rubber-band resistance past the `88 pt` arm threshold).
   - White panel width tracks `max(0, offset)` directly on the leading edge behind the shifted row, fading icon + `"Agent"` opacity from `0 → 1` over `36...72 pt`.
@@ -317,7 +319,7 @@ System `.swipeActions` renders tinted iOS action tiles and requires a ~60% scree
 3. **Settings & Connection Sheet (`SettingsSheet`):** Opened from the `...` button.
    - **T3 Server:** Connection status dot, server label, "Scan Pairing QR" (`VisionKit` `DataScannerViewController` for `.qr` barcodes), "Connect Manually" (Server URL + pairing code or bearer token), "Disconnect".
    - **Project:** Picker populated from `GET /api/projects`.
-   - **Agent Defaults:** Model picker (`Project Default` + server providers from `server.getConfig`) and Runtime Mode (`auto`, `full-access`, `approval-required`, defaulting to `auto`).
+   - **Agent Defaults:** Runtime Mode picker (`auto`, `full-access`, `approval-required`, defaulting to `auto`). Model selection always follows the target project's default configured in T3 Code (with `server.getConfig` fallback if unset).
    - **Prompt Template:** Multiline editor with `{{todo}}` / `{{notes}}` hint and "Reset to Default".
 
 ### 5.4 SwiftUI & iOS 27.2 Implementation Notes
@@ -355,10 +357,11 @@ Implementers must run this acceptance test against a **real stock T3 Code server
 
 ### Steps & Assertions
 1. **Pair & select project:** Paste or scan the `/pair#token=...` URL in Settings → verify `/.well-known/t3/environment` succeeds, token exchanges at `/oauth/token`, status shows Connected, and `"errand-e2e-scratch"` appears and is selected in the Project picker.
-2. **Add todos:** Add two invented items:
-   - `"Check dinner options in dinner-options.txt"` (note: `"Sat"`)
-   - `"Ask me whether to book indoor or patio seating"` (note: `"Needs decision"`)
-   - Assert header counter reads `2`, both rows show hollow gray idle circles.
+2. **Add todos & verify scrolling:** Add 12 invented items (the first two drive real agents; 10 more verify scrollability):
+   - `"Check dinner options in dinner-options.txt"`
+   - `"Ask me whether to book indoor or patio seating"`
+   - Plus 10 ordinary invented items.
+   - Assert header counter reads `12`, then swipe up and down across the list to verify smooth vertical scrolling without opening the `"Agent"` pull surface.
 3. **Pull to Agent → Working → Done:**
    - Drag right on Row 1 past `88 pt` and release → assert white `"Agent"` panel expands cleanly, row springs back, leading icon becomes spinning dot-in-ring, and subtitle updates live from `t3_submit_output` (`working`).
    - Wait for completion → assert Row 1 transitions to solid white checkmark, two-tone bold label + detail (e.g. **Checked** `· Trattoria Verde · Sat 7:30 PM`), and header counter decrements `2 → 1`.
